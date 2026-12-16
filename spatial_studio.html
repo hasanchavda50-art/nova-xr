@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+<title>NOVA XR 3D Studio</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #050814; color: #e2e8f0; font-family: sans-serif; }
+  #viewport { width: 100%; height: 100%; display: block; touch-action: none; }
+  #hud {
+    position: absolute; top: 8px; left: 8px; right: 8px; display: flex; flex-wrap: wrap; gap: 6px;
+    pointer-events: none; z-index: 10;
+  }
+  .pill {
+    pointer-events: auto; background: rgba(15, 23, 42, 0.84); border: 1px solid rgba(56, 189, 248, 0.35);
+    color: #e2e8f0; border-radius: 10px; padding: 5px 9px; font-size: 11px; cursor: pointer;
+  }
+  .pill.active { background: #38bdf8; color: #020617; font-weight: 700; }
+  #status {
+    position: absolute; bottom: 8px; left: 10px; font-size: 11px; color: #94a3b8;
+    background: rgba(2, 6, 23, 0.75); padding: 4px 8px; border-radius: 8px;
+  }
+</style>
+</head>
+<body>
+<div id="hud">
+  <button class="pill active" onclick="setMode('orbit')" id="btn-orbit">Orbit</button>
+  <button class="pill" onclick="setMode('draw')" id="btn-draw">Freehand Draw</button>
+  <button class="pill" onclick="addPrimitive('cube')">+ Cube</button>
+  <button class="pill" onclick="addPrimitive('sphere')">+ Sphere</button>
+  <button class="pill" onclick="addPrimitive('car')">+ Car</button>
+  <button class="pill" onclick="addPrimitive('house')">+ House</button>
+  <button class="pill" onclick="addPrimitive('building')">+ Tower</button>
+  <input type="color" id="colorPicker" value="#38bdf8" class="pill" style="padding:2px;width:32px;height:26px;" />
+  <button class="pill" onclick="undoLast()">Undo</button>
+  <button class="pill" onclick="exportOBJ()">Export OBJ</button>
+</div>
+<canvas id="viewport"></canvas>
+<div id="status">NOVA 3D Engine Ready</div>
+
+<script>
+const canvas = document.getElementById('viewport');
+const ctx = canvas.getContext('2d');
+const statusEl = document.getElementById('status');
+
+let width = 0, height = 0;
+function resize() {
+  width = canvas.width = window.innerWidth;
+  height = canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+let interactionMode = 'orbit';
+let rotY = 0.5, rotX = 0.35, zoom = 1.0;
+let dragging = false, lastX = 0, lastY = 0;
+const objects = [];
+const strokes = [];
+let currentStroke = null;
+
+function setMode(m) {
+  interactionMode = m;
+  document.getElementById('btn-orbit').classList.toggle('active', m === 'orbit');
+  document.getElementById('btn-draw').classList.toggle('active', m === 'draw');
+  statusEl.textContent = m === 'draw' ? 'Draw Mode: Drag on canvas to sketch in 3D plane' : 'Orbit Mode: Drag to rotate 3D scene';
+}
+
+function getColor() { return document.getElementById('colorPicker').value; }
+
+function createBoxMesh(cx, cy, cz, sx, sy, sz, color) {
+  const hx = sx/2, hy = sy/2, hz = sz/2;
+  const v = [
+    [cx-hx, cy-hy, cz-hz], [cx+hx, cy-hy, cz-hz], [cx+hx, cy+hy, cz-hz], [cx-hx, cy+hy, cz-hz],
+    [cx-hx, cy-hy, cz+hz], [cx+hx, cy-hy, cz+hz], [cx+hx, cy+hy, cz+hz], [cx-hx, cy+hy, cz+hz]
+  ];
+  const edges = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+  return { vertices: v, edges, color };
+}
+
+function addPrimitive(type) {
+  const c = getColor();
+  const offset = (objects.length % 4 - 1.5) * 0.65;
+  if (type === 'cube') {
+    objects.push({ type, parts: [createBoxMesh(offset, 0, 0, 0.8, 0.8, 0.8, c)] });
+  } else if (type === 'sphere') {
+    const parts = [];
+    for (let i = 0; i < 3; i++) parts.push(createBoxMesh(offset, 0, 0, 0.85 - i*0.15, 0.5 + i*0.15, 0.85 - i*0.15, c));
+    objects.push({ type, parts });
+  } else if (type === 'car') {
+    objects.push({
+      type,
+      parts: [
+        createBoxMesh(0, -0.15, 0, 1.8, 0.45, 0.9, c),
+        createBoxMesh(-0.1, 0.25, 0, 1.0, 0.38, 0.8, '#818cf8'),
+        createBoxMesh(-0.55, -0.45, 0.45, 0.35, 0.35, 0.2, '#34d399'),
+        createBoxMesh(0.55, -0.45, 0.45, 0.35, 0.35, 0.2, '#34d399'),
+        createBoxMesh(-0.55, -0.45, -0.45, 0.35, 0.35, 0.2, '#34d399'),
+        createBoxMesh(0.55, -0.45, -0.45, 0.35, 0.35, 0.2, '#34d399')
+      ]
+    });
+  } else if (type === 'house') {
+    objects.push({
+      type,
+      parts: [
+        createBoxMesh(0, -0.1, 0, 1.4, 1.0, 1.2, c),
+        createBoxMesh(0, 0.55, 0, 1.55, 0.35, 1.35, '#fbbf24'),
+        createBoxMesh(0, -0.3, 0.62, 0.35, 0.6, 0.05, '#34d399')
+      ]
+    });
+  } else if (type === 'building') {
+    objects.push({
+      type,
+      parts: [
+        createBoxMesh(offset, 0.2, 0, 0.9, 2.2, 0.9, c),
+        createBoxMesh(offset, 1.45, 0, 0.5, 0.4, 0.5, '#f472b6')
+      ]
+    });
+  }
+  statusEl.textContent = 'Added ' + type + ' (' + objects.length + ' objects)';
+}
+
+function undoLast() {
+  if (interactionMode === 'draw' && strokes.length > 0) strokes.pop();
+  else if (objects.length > 0) objects.pop();
+  statusEl.textContent = 'Undid last action';
+}
+
+function exportOBJ() {
+  let objText = '# NOVA XR 3D Export\n';
+  let vOffset = 1;
+  objects.forEach((o, oi) => {
+    objText += 'o object_' + oi + '_' + o.type + '\n';
+    o.parts.forEach(p => {
+      p.vertices.forEach(v => { objText += 'v ' + v[0].toFixed(3) + ' ' + v[1].toFixed(3) + ' ' + v[2].toFixed(3) + '\n'; });
+      objText += 'f ' + vOffset + ' ' + (vOffset+1) + ' ' + (vOffset+2) + ' ' + (vOffset+3) + '\n';
+      vOffset += p.vertices.length;
+    });
+  });
+  if (window.NovaBridge && window.NovaBridge.onExportObj) {
+    window.NovaBridge.onExportObj(objText);
+  }
+  statusEl.textContent = 'Exported OBJ (' + objects.length + ' objects)';
+}
+
+// Initial demo cube
+addPrimitive('cube');
+
+canvas.addEventListener('pointerdown', (e) => {
+  dragging = true; lastX = e.clientX; lastY = e.clientY;
+  if (interactionMode === 'draw') {
+    currentStroke = { color: getColor(), points: [[e.clientX, e.clientY]] };
+    strokes.push(currentStroke);
+  }
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!dragging) return;
+  if (interactionMode === 'orbit') {
+    rotY += (e.clientX - lastX) * 0.01;
+    rotX += (e.clientY - lastY) * 0.01;
+  } else if (currentStroke) {
+    currentStroke.points.push([e.clientX, e.clientY]);
+  }
+  lastX = e.clientX; lastY = e.clientY;
+});
+canvas.addEventListener('pointerup', () => { dragging = false; currentStroke = null; });
+
+function project(x, y, z) {
+  const cy = Math.cos(rotY), sy = Math.sin(rotY);
+  const cx = Math.cos(rotX), sx = Math.sin(rotX);
+  let x1 = x * cy - z * sy;
+  let z1 = x * sy + z * cy;
+  let y2 = y * cx - z1 * sx;
+  let z2 = y * sx + z1 * cx;
+  const dist = 4.2 / zoom;
+  const scale = Math.min(width, height) * 0.55 / (dist + z2);
+  return [width/2 + x1 * scale, height/2 - y2 * scale];
+}
+
+function render() {
+  ctx.fillStyle = '#050814';
+  ctx.fillRect(0, 0, width, height);
+
+  // Spatial floor grid
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.16)';
+  ctx.lineWidth = 1;
+  for (let i = -3; i <= 3; i++) {
+    const a = project(i * 0.7, -0.9, -2.1), b = project(i * 0.7, -0.9, 2.1);
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+    const c = project(-2.1, -0.9, i * 0.7), d = project(2.1, -0.9, i * 0.7);
+    ctx.beginPath(); ctx.moveTo(c[0], c[1]); ctx.lineTo(d[0], d[1]); ctx.stroke();
+  }
+
+  // 3D objects
+  objects.forEach(o => {
+    o.parts.forEach(p => {
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = 2;
+      const proj = p.vertices.map(v => project(v[0], v[1], v[2]));
+      p.edges.forEach(([i, j]) => {
+        ctx.beginPath();
+        ctx.moveTo(proj[i][0], proj[i][1]);
+        ctx.lineTo(proj[j][0], proj[j][1]);
+        ctx.stroke();
+      });
+    });
+  });
+
+  // Freehand strokes
+  strokes.forEach(s => {
+    if (s.points.length < 2) return;
+    ctx.strokeStyle = s.color;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(s.points[0][0], s.points[0][1]);
+    for (let i = 1; i < s.points.length; i++) ctx.lineTo(s.points[i][0], s.points[i][1]);
+    ctx.stroke();
+  });
+
+  requestAnimationFrame(render);
+}
+render();
+</script>
+</body>
+</html>

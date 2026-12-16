@@ -1,0 +1,2 @@
+-keep class com.novaxr.os.** { *; }
+-keepattributes *Annotation*
